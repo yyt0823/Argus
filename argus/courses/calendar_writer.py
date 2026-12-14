@@ -22,9 +22,7 @@ _DATE = '''on mk(y, m, d, s)
 end mk
 '''
 _DELETE = '''    if oldUid is not "" then
-      repeat with e in (every event of c whose uid is oldUid)
-        delete e
-      end repeat
+      if (count of (every event of c whose uid is oldUid)) > 0 then delete (every event of c whose uid is oldUid)
     end if
 '''
 PUT_SCRIPT = _DATE + '''on run argv

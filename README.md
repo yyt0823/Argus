@@ -153,7 +153,7 @@ With `enabled = true` under `[courses]`, Argus checks McGill's myCourses (Bright
 
 - A small Claude run opens a fixed list of myCourses URLs and reads their text. `argus/courses/reader.py` refuses every other tool and URL, so it cannot click, type, submit or open a quiz.
 - Due dates come straight from the Brightspace JSON API. Dates mentioned in announcements are extracted by one tool-less Claude call and marked as such in the event notes.
-- Dates go to a separate calendar named `myCourses`; a moved deadline moves its event. macOS asks once to let Python control Calendar.
+- Dates go to a separate calendar named `myCourses`; a moved deadline moves its event. Create that calendar yourself under iCloud (Calendar > File > New Calendar > iCloud) so it syncs to your iPhone; otherwise Argus creates one that stays on the Mac. macOS asks once to let Python control Calendar.
 - New items appear in the morning briefing; later finds are sent as a message. If the login has expired you are told once a day; Argus never enters passwords.
 - Requirements: Chrome open, the Claude extension connected to the same account, and `cli_path` pointing at the installed `claude` CLI.
 
