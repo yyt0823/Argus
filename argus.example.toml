@@ -75,3 +75,10 @@ self_handles = ["+15550000000"]
 # internships_dir = "data/about_me/internships"
 # resume_path = "data/about_me/yantian_yin_cv.pdf"
 # cli_path = "/opt/homebrew/bin/claude"   # installed Claude Code CLI used for Chrome
+
+# --- News (optional) ---
+# A few personal news picks in the daily briefing, from fixed RSS feeds (see "News" in the README).
+# [news]
+# enabled = false                    # true: add news to the briefing
+# max_items = 3                      # most stories per day (1-10); quiet days may have none
+# model = "sonnet"                   # model for the one daily, tool-less selection call

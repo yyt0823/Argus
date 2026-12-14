@@ -116,6 +116,11 @@ CREATE TABLE IF NOT EXISTS job_postings (
     applied_at TEXT,
     follow_up TEXT
 );
+CREATE TABLE IF NOT EXISTS news_sent (
+    url TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    sent_at TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS job_postings_status ON job_postings (status);
 CREATE TABLE IF NOT EXISTS job_runs (
     id INTEGER PRIMARY KEY,
@@ -688,6 +693,21 @@ class Store:
             (day.isoformat(), (day + timedelta(days=1)).isoformat()),
         )
         return rows[0]["n"]
+
+    def add_news_sent(self, items: list[tuple[str, str]], at: datetime) -> None:
+        """Remember ``(url, title)`` of news the user has received."""
+        with self._lock, self._conn:
+            self._conn.executemany(
+                "INSERT OR REPLACE INTO news_sent (url, title, sent_at) VALUES (?, ?, ?)",
+                [(url, title, _ts(at)) for url, title in items],
+            )
+
+    def news_sent_since(self, start: datetime) -> list[dict]:
+        rows = self._read(
+            "SELECT url, title, sent_at FROM news_sent WHERE sent_at >= ? ORDER BY sent_at DESC",
+            (_ts(start),),
+        )
+        return [dict(r) for r in rows]
 
     def add_job_run(self, kind: str, started_at: datetime) -> int:
         _check_choice("kind", kind, JOB_RUN_KINDS, nullable=False)

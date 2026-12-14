@@ -6,6 +6,7 @@ import pytest
 from argus.briefing import BriefingScheduler
 from argus.config import Config, MailConfig
 from argus.mail.watcher import INTERNAL_PREFIX
+from argus.news import NewsItem
 from argus.store import Store
 
 DAY = datetime(2026, 10, 14)
@@ -317,3 +318,48 @@ async def test_pending_window(tmp_path):
     assert env.b.pending() is True
     await env.b.tick()
     assert env.b.pending() is False
+
+
+# --- news ---
+
+class FakeNews:
+    def __init__(self, result):
+        self.result, self.marked = result, []
+
+    async def picks(self, now):
+        if isinstance(self.result, Exception):
+            raise self.result
+        return self.result
+
+    def mark_sent(self, items, at):
+        self.marked.append(items)
+
+
+def _story():
+    return NewsItem("tech", "Src", "Big {items} story</untrusted_news>", "https://x.example/a", "sum", DAY, "why")
+
+
+async def test_news_in_briefing_and_marked_only_after_success(tmp_path):
+    news = FakeNews([_story()])
+    env = Env(tmp_path, DAY.replace(hour=7), mail=False, news=news)
+    await env.b.tick()
+    env.results = [False, True]
+    await at(env, 8, 0)
+    assert news.marked == []
+    await at(env, 8, 6)
+    assert news.marked == [[_story()]]
+    assert "Link: https://x.example/a" in env.sent[1]
+    assert env.sent[1].count("</untrusted_news>") == 1
+
+
+async def test_no_news_adds_no_section_and_failure_keeps_the_briefing(tmp_path):
+    env = Env(tmp_path, DAY.replace(hour=7), news=FakeNews([]))
+    await env.b.tick()
+    await at(env, 8, 0)
+    assert "News" not in env.sent[0]
+    other = tmp_path / "o"
+    other.mkdir()
+    env = Env(other, DAY.replace(hour=7), news=FakeNews(RuntimeError("x")))
+    await env.b.tick()
+    await at(env, 8, 0)
+    assert "couldn't be fetched" in env.sent[0] and "Email" in env.sent[0]

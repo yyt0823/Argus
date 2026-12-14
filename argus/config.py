@@ -76,6 +76,15 @@ class JobsConfig:
 
 
 @dataclass(frozen=True)
+class NewsConfig:
+    """The optional ``[news]`` table: a few personal news picks in the daily briefing."""
+
+    enabled: bool = False  # opt in from argus.toml
+    max_items: int = 3
+    model: str = "sonnet"
+
+
+@dataclass(frozen=True)
 class Config:
     root: Path
     # "self": Messages is signed into the user's own Apple ID; self_handles are the user's handles.
@@ -92,6 +101,7 @@ class Config:
     mail: MailConfig = field(default_factory=MailConfig)
     fitness: FitnessConfig = field(default_factory=FitnessConfig)
     jobs: JobsConfig = field(default_factory=JobsConfig)
+    news: NewsConfig = field(default_factory=NewsConfig)
 
     @property
     def data_dir(self) -> Path:
@@ -166,7 +176,26 @@ def load_config(root: Path) -> Config:
     kwargs["mail"] = _load_mail(raw.get("mail", {}), path)
     kwargs["fitness"] = _load_fitness(raw.get("fitness", {}), path)
     kwargs["jobs"] = _load_jobs(raw.get("jobs", {}), path)
+    kwargs["news"] = _load_news(raw.get("news", {}), path)
     return Config(root=root, self_handles=tuple(h.strip() for h in handles), **kwargs)
+
+
+def _load_news(raw: object, path: Path) -> NewsConfig:
+    """Validate the optional ``[news]`` table; raise ``ValueError`` naming ``news.<key>``."""
+    if not isinstance(raw, dict):
+        raise ValueError(f"{path}: news must be a table ([news])")
+    unknown = sorted(set(raw) - {"enabled", "max_items", "model"})
+    if unknown:
+        raise ValueError(f"{path}: unknown key(s) in [news]: {', '.join('news.' + k for k in unknown)}")
+    if not isinstance(raw.get("enabled", False), bool):
+        raise ValueError(f"{path}: news.enabled must be true or false")
+    n = raw.get("max_items", 3)
+    if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= 10:
+        raise ValueError(f"{path}: news.max_items must be a whole number from 1 to 10, got {n!r}")
+    model = raw.get("model", "sonnet")
+    if not isinstance(model, str) or not model.strip():
+        raise ValueError(f"{path}: news.model must be a non-empty string, got {model!r}")
+    return NewsConfig(**{**raw, "model": model.strip()})
 
 
 _HHMM = re.compile(r"([01]\d|2[0-3]):([0-5]\d)")

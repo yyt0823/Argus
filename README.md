@@ -139,6 +139,12 @@ Setup:
 
 To stop automatic applications but keep the daily search and on-request applications, set `auto_apply = false` under `[jobs]` and restart Argus. `enabled = false` turns every internship feature off. Each search and application run is logged with its cost in `job_runs`.
 
+## News
+
+With `enabled = true` under `[news]`, the daily briefing ends with at most `max_items` stories (default 3, at most one of them general world news; none on a quiet day). Code fetches the RSS feeds listed in `argus/news.py`, drops anything older than 36 hours or already sent, and one tool-less Claude call picks what matters to you. Links come straight from the feeds, never from the model.
+
+Reply to tune it: "这类不要了" or "多推点 AI 的" is saved in the memory `news-preferences`, which the next day's selection reads. Sent stories are kept in `data/argus.db` (table `news_sent`).
+
 ## Where data lives
 
 Everything personal stays on the Mac and is git-ignored:
