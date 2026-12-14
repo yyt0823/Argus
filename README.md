@@ -157,6 +157,10 @@ With `enabled = true` under `[courses]`, Argus checks McGill's myCourses (Bright
 - New items appear in the morning briefing; later finds are sent as a message. If the login has expired you are told once a day; Argus never enters passwords.
 - Requirements: Chrome open, the Claude extension connected to the same account, and `cli_path` pointing at the installed `claude` CLI.
 
+## Memory size
+
+Long-term memory works without search because its index fits in every session's prompt. When there are more than 20 memories, the index passes 4 KB or one memory passes 8 KB (limits in `argus/tools/memory.py`), the briefing says so, at most once a week, and offers to tidy up. Nothing is merged or deleted until you agree. Daily backups keep older versions.
+
 ## News
 
 With `enabled = true` under `[news]`, the daily briefing ends with at most `max_items` stories (default 3, mainly AI and robotics, at most one from immigration, Montreal or world news; none on a quiet day). Code fetches the RSS feeds listed in `argus/news.py`, drops anything already sent or older than 36 hours (7 days for the slower robotics feeds), and one tool-less Claude call picks what matters to you. Links come straight from the feeds, never from the model.

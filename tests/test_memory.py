@@ -39,3 +39,13 @@ def test_rejects_bad_names(mem, bad):
 def test_read_missing(mem):
     with pytest.raises(FileNotFoundError):
         mem.read("nope")
+
+
+def test_oversize_reports_each_limit(mem, monkeypatch):
+    mem.write("a", "x", "s")
+    assert mem.oversize() == []
+    monkeypatch.setattr("argus.tools.memory.MAX_FILES", 1)
+    monkeypatch.setattr("argus.tools.memory.MAX_INDEX_BYTES", 30)
+    mem.write("big", "字" * 3000, "s")  # 9000 bytes
+    files, index, big = mem.oversize()
+    assert files.startswith("2 memory files") and "index" in index and big.startswith("big is 9000 bytes")

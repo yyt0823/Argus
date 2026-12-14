@@ -16,6 +16,12 @@ _NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 _ENTRY_RE = re.compile(r"- \[([^\]]+)\]\(")
 _INDEX_FILE = "MEMORY.md"
 
+# Above any of these, the user is asked to tidy up. They are far below what fits in the context:
+# a long index gets less reliable (and costs more in every session) well before it stops fitting.
+MAX_FILES = 20
+MAX_INDEX_BYTES = 4_000
+MAX_FILE_BYTES = 8_000
+
 
 class MemoryStore:
     """Read and write memory files and keep the index in sync."""
@@ -43,6 +49,21 @@ class MemoryStore:
         path = self._path(name)
         path.unlink()  # raises FileNotFoundError if absent
         self._update_index(name, None)
+
+    def oversize(self) -> list[str]:
+        """Which size limits are exceeded, as short sentences; empty when memory is fine."""
+        names = self.list()
+        out = []
+        if len(names) > MAX_FILES:
+            out.append(f"{len(names)} memory files (limit {MAX_FILES})")
+        size = len(self.index().encode())
+        if size > MAX_INDEX_BYTES:
+            out.append(f"the index is {size} bytes (limit {MAX_INDEX_BYTES})")
+        for name in names:
+            size = self._path(name).stat().st_size
+            if size > MAX_FILE_BYTES:
+                out.append(f"{name} is {size} bytes (limit {MAX_FILE_BYTES})")
+        return out
 
     def index(self) -> str:
         """Return the ``MEMORY.md`` text, or ``""`` if it does not exist."""

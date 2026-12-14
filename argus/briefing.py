@@ -16,6 +16,7 @@ when the search finishes after today's briefing was sent.
 
 State keys (``Store.get_state``/``set_state``):
 
+- ``memory_notice_at``: ISO date of the last reminder that long-term memory should be tidied.
 - ``briefing_last_sent``: ISO date of the last briefing whose reply was sent (migrated from the
   old ``mail_last_briefing`` key on first use).
 """
@@ -38,6 +39,7 @@ from argus.mail.watcher import (
 )
 from argus.news import NewsItem, NewsPicker, neutralise
 from argus.planner import Planner
+from argus.tools.memory import MemoryStore
 
 log = logging.getLogger(__name__)
 
@@ -48,6 +50,8 @@ RETRY_DELAY = timedelta(minutes=5)
 
 KEY_LAST_SENT = "briefing_last_sent"
 KEY_LEGACY_LAST = "mail_last_briefing"
+KEY_MEMORY_NOTICE = "memory_notice_at"
+MEMORY_NOTICE_EVERY = timedelta(days=7)
 
 BRIEFING_HEAD = (
     f"{INTERNAL_PREFIX} It's time for the daily briefing. Keep it short for a phone. "
@@ -112,6 +116,11 @@ NEWS_SECTION = (
 )
 NEWS_FAILED_SECTION = "\n- News: say in a few words that the news couldn't be fetched today."
 
+MEMORY_SECTION = (
+    "\n- Long-term memory has grown past its limit: {what}. Say so in one line at the end and ask whether "
+    "the user wants to tidy it up together. Do not change any memory now."
+)
+
 
 class BriefingScheduler:
     def __init__(
@@ -130,6 +139,7 @@ class BriefingScheduler:
         news: NewsPicker | None = None,
         plan: Planner | None = None,
         courses: CourseWatcher | None = None,
+        memory: MemoryStore | None = None,
     ) -> None:
         self._cfg = cfg
         self._store = store
@@ -145,6 +155,7 @@ class BriefingScheduler:
         self._news = news
         self._plan = plan
         self._courses = courses
+        self._memory = memory
         self._started = False
         # Per-day attempt bookkeeping (in memory; a restart allows a fresh try).
         self._day: str | None = None
@@ -214,6 +225,8 @@ class BriefingScheduler:
         news, news_text = await self._news_section(now)
         course_keys, course_text = self._courses_section()
         text = self.text(now, course_text) + news_text
+        memory_text = self._memory_section(now.date())
+        text += memory_text
         ids: list[int] = []
         if self._mail:
             try:
@@ -240,6 +253,8 @@ class BriefingScheduler:
                     self._news.mark_sent(news, at)
                 if course_keys and self._courses is not None:
                     self._courses.mark_reported(course_keys, at)
+                if memory_text:
+                    self._store.set_state(KEY_MEMORY_NOTICE, today)
                 log.info("daily briefing sent for %s", today)
                 return
             if self._day != today:
@@ -285,6 +300,20 @@ class BriefingScheduler:
             for i in items
         )
         return items, NEWS_SECTION.replace("{items}", neutralise(lines))
+
+    def _memory_section(self, today: date) -> str:
+        """A reminder, at most weekly, while long-term memory is over its size limits."""
+        if self._memory is None:
+            return ""
+        try:
+            last = self._store.get_state(KEY_MEMORY_NOTICE)
+            if last and today - date.fromisoformat(last) < MEMORY_NOTICE_EVERY:
+                return ""
+            over = self._memory.oversize()
+        except Exception:
+            log.warning("cannot check the size of long-term memory", exc_info=True)
+            return ""
+        return MEMORY_SECTION.format(what="; ".join(over[:5])) if over else ""
 
     def _courses_section(self) -> tuple[list[str], str]:
         if self._courses is None:

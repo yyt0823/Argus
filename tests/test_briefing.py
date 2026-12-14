@@ -363,3 +363,25 @@ async def test_no_news_adds_no_section_and_failure_keeps_the_briefing(tmp_path):
     await env.b.tick()
     await at(env, 8, 0)
     assert "couldn't be fetched" in env.sent[0] and "Email" in env.sent[0]
+
+
+async def test_memory_reminder_is_weekly_and_only_after_success(tmp_path):
+    class Memory:
+        over = ["21 memory files (limit 20)"]
+
+        def oversize(self):
+            return self.over
+
+    env = Env(tmp_path, DAY.replace(hour=7), memory=Memory())
+    await env.b.tick()
+    env.results = [False]
+    await at(env, 8, 0)
+    await at(env, 8, 6)  # the failed briefing is retried with the reminder
+    assert all("21 memory files" in t for t in env.sent) and len(env.sent) == 2
+    await at(env, 8, 0, day=DAY + timedelta(days=1))
+    assert "memory" not in env.sent[2]
+    await at(env, 8, 0, day=DAY + timedelta(days=7))
+    assert "21 memory files" in env.sent[3]
+    Memory.over = []
+    await at(env, 8, 0, day=DAY + timedelta(days=14))
+    assert "memory" not in env.sent[4]

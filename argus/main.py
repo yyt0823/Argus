@@ -155,6 +155,7 @@ def build_app(cfg: Config, mail_reader_factory: Callable[[], MailReader] | None 
         news=NewsPicker(cfg.news, store, memory) if cfg.news.enabled else None,
         plan=Planner(cfg, store) if cfg.plan.enabled else None,
         courses=app.course_watcher,
+        memory=memory,
     )
     app.mail_watcher = (
         MailWatcher(reader, store, cfg.mail, submit=app.submit_internal,
