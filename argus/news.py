@@ -27,7 +27,8 @@ log = logging.getLogger(__name__)
 
 PREFERENCES_MEMORY = "news-preferences"
 MAX_AGE = timedelta(hours=36)
-SENT_WINDOW = timedelta(days=7)  # recently sent stories the model must not repeat
+ROBOTICS_AGE = timedelta(days=7)  # these feeds publish rarely; already-sent stories are skipped anyway
+SENT_WINDOW = timedelta(days=14)  # longer than any feed's max_age; recently sent stories the model must not repeat
 FETCH_TIMEOUT = 15.0
 PICK_TIMEOUT = 120.0
 MAX_BYTES = 2_000_000
@@ -36,7 +37,7 @@ SUMMARY_CHARS = 240
 TITLE_CHARS = 200
 PREFERENCES_CHARS = 4000
 USER_AGENT = "Argus/0.1 (personal news reader)"
-WORLD = "world"  # at most one story a day comes from this topic
+FOCUS = ("ai", "robotics")  # at most one story a day comes from any other topic
 
 
 @dataclass(frozen=True)
@@ -44,20 +45,28 @@ class Feed:
     topic: str
     source: str
     url: str
+    max_age: timedelta = MAX_AGE
 
 
 FEEDS = (
+    Feed("robotics", "IEEE Spectrum Robotics", "https://spectrum.ieee.org/feeds/topic/robotics.rss", ROBOTICS_AGE),
+    Feed("robotics", "TechCrunch Robotics", "https://techcrunch.com/category/robotics/feed/", ROBOTICS_AGE),
+    Feed("robotics", "Robohub", "https://robohub.org/feed/", ROBOTICS_AGE),
+    Feed("robotics", "MIT News Robotics", "https://news.mit.edu/topic/mitrobotics-rss.xml", ROBOTICS_AGE),
+    Feed("ai", "TechCrunch AI", "https://techcrunch.com/category/artificial-intelligence/feed/"),
+    Feed("ai", "The Verge AI", "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml"),
+    Feed("ai", "Ars Technica AI", "https://arstechnica.com/ai/feed/"),
+    Feed("ai", "MIT Technology Review AI", "https://www.technologyreview.com/topic/artificial-intelligence/feed"),
+    Feed("ai", "IEEE Spectrum AI", "https://spectrum.ieee.org/feeds/topic/artificial-intelligence.rss"),
+    Feed("ai", "OpenAI", "https://openai.com/news/rss.xml"),
+    Feed("ai", "量子位", "https://www.qbitai.com/feed"),
+    Feed("ai", "Hacker News", "https://hnrss.org/frontpage?points=200"),
     Feed("immigration", "IRCC", "https://api.io.canada.ca/io-server/gc/news/en/v2"
          "?dept=departmentofcitizenshipandimmigration&sort=publishedDate&orderBy=desc&pick=20&format=atom"),
     Feed("immigration", "CIC News", "https://www.cicnews.com/feed"),
     Feed("montreal", "CBC Montreal", "https://www.cbc.ca/webfeed/rss/rss-canada-montreal"),
-    Feed("montreal", "Global News Montreal", "https://globalnews.ca/montreal/feed/"),
-    Feed("tech", "TechCrunch AI", "https://techcrunch.com/category/artificial-intelligence/feed/"),
-    Feed("tech", "Hacker News", "https://hnrss.org/frontpage?points=200"),
-    Feed("tech", "Solidot", "https://www.solidot.org/index.rss"),
-    Feed(WORLD, "BBC World", "https://feeds.bbci.co.uk/news/world/rss.xml"),
-    Feed(WORLD, "BBC 中文", "https://feeds.bbci.co.uk/zhongwen/simp/rss.xml"),
-    Feed(WORLD, "CBC", "https://www.cbc.ca/webfeed/rss/rss-topstories"),
+    Feed("world", "BBC World", "https://feeds.bbci.co.uk/news/world/rss.xml"),
+    Feed("world", "BBC 中文", "https://feeds.bbci.co.uk/zhongwen/simp/rss.xml"),
 )
 
 
@@ -81,13 +90,11 @@ Runner = Callable[[str, str, str], Awaitable[str]]  # (system_prompt, user_promp
 
 SYSTEM_PROMPT = """You choose news for one person's short morning briefing. Be very selective: fewer is better, and an empty list is a good answer on a quiet day.
 
-Who they are: a computer science student at McGill University in Montreal, an international student from China, interested in AI and software engineering and looking for software internships.
+Who they are: a computer science student at McGill University in Montreal, an international student from China, mainly interested in AI and robotics and looking for software internships.
 
 Choose a story only if it fits one of these:
-- immigration: a Canadian or Quebec policy change that affects international students, study or work permits, or permanent residence.
-- tech: important AI or software-industry news, including major hiring or layoff news. Skip gadgets, minor funding rounds and opinion pieces.
-- montreal: local events that change daily life (transit, safety, weather, universities). Skip ordinary crime and human-interest stories.
-- world: a truly major event that everyone will be talking about. At most one, usually none.
+- robotics and ai (the main focus; nearly every story should come from here): significant model or product releases, notable research, robots and embodied AI, developer tools, major industry moves including large hiring or layoff news. Include a robotics story whenever a good one is available. Skip gadgets, minor funding rounds, marketing posts, event notices and opinion pieces.
+- At most ONE story from all the other topics together, usually none, and only if it is important: immigration (a Canadian or Quebec policy change affecting international students, study or work permits, or permanent residence), montreal (a major disruption to daily life), world (a truly major event everyone will be talking about).
 
 The user's saved preferences, when given, override these rules. Never choose a story already sent, unless there is a major new development. Never choose two items about the same story.
 
@@ -209,10 +216,10 @@ class NewsPicker:
         results = await asyncio.gather(*(self._load(f) for f in self._feeds))
         if all(r is None for r in results):
             raise NewsError("no news feed could be read")
-        oldest = now.astimezone() - MAX_AGE
         items: list[NewsItem] = []
         seen = set(skip)
-        for result in results:
+        for feed, result in zip(self._feeds, results):
+            oldest = now.astimezone() - feed.max_age
             fresh = sorted((i for i in result or [] if i.published >= oldest),
                            key=lambda i: i.published, reverse=True)
             for item in fresh[:PER_FEED]:
@@ -244,7 +251,7 @@ class NewsPicker:
             f"Choose at most {self._cfg.max_items} stories.\n\n"
             f"The user's saved preferences:\n{self._preferences() or '(none)'}\n\n"
             "<untrusted_news>\n"
-            f"Already sent in the last 7 days:\n{neutralise(sent)}\n\n"
+            f"Already sent recently:\n{neutralise(sent)}\n\n"
             f"Candidates:\n{neutralise(candidates)}\n"
             "</untrusted_news>\n\nReply with only the JSON object."
         )
@@ -261,7 +268,7 @@ class NewsPicker:
         return self._validated(picks, items)
 
     def _validated(self, picks: list, items: list[NewsItem]) -> list[NewsItem]:
-        """Known, distinct ids only; enforces ``max_items`` and one world story in code."""
+        """Known, distinct ids only; enforces ``max_items`` and one off-focus story in code."""
         out: list[NewsItem] = []
         used: set[int] = set()
         for p in picks:
@@ -269,7 +276,7 @@ class NewsPicker:
             if not isinstance(n, int) or isinstance(n, bool) or not 1 <= n <= len(items) or n in used:
                 continue
             item = items[n - 1]
-            if item.topic == WORLD and any(o.topic == WORLD for o in out):
+            if item.topic not in FOCUS and any(o.topic not in FOCUS for o in out):
                 continue
             used.add(n)
             out.append(replace(item, why=_plain(str(p.get("why") or ""), TITLE_CHARS)))

@@ -6,13 +6,13 @@ import pytest
 
 from argus.config import NewsConfig, load_config
 from argus.mail.triage import TriageError
-from argus.news import WORLD, Feed, NewsError, NewsPicker, clean_url, parse_feed
+from argus.news import ROBOTICS_AGE, Feed, NewsError, NewsPicker, clean_url, parse_feed
 from argus.store import Store
 from argus.tools.memory import MemoryStore
 
 NOW = datetime(2026, 12, 14, 8, 0)
-TECH = Feed("tech", "T", "https://t.example/rss")
-WRLD = Feed(WORLD, "W", "https://w.example/rss")
+TECH = Feed("ai", "T", "https://t.example/rss")
+WRLD = Feed("world", "W", "https://w.example/rss")
 
 
 def rss(*items, age=1):
@@ -76,7 +76,7 @@ async def test_picks_use_feed_links_and_cap_items(tmp_path):
     env = Env(tmp_path, {TECH.url: rss(("A", "https://x/a"), ("B", "https://x/b"), ("C", "https://x/c")),
                          WRLD.url: rss(("D", "https://x/d"), ("E", "https://x/e"))}, reply(4, 5, 99, 1, 1, 2, 3))
     picks = await env.p.picks(NOW)
-    # one world story only, unknown and repeated ids dropped, three at most
+    # one off-focus story only, unknown and repeated ids dropped, three at most
     assert [(p.title, p.url, p.why) for p in picks] == [
         ("D", "https://x/d", "w4"), ("A", "https://x/a", "w1"), ("B", "https://x/b", "w2")]
 
@@ -134,3 +134,13 @@ def test_config(tmp_path, body, ok):
     else:
         with pytest.raises(ValueError, match="news"):
             load_config(tmp_path)
+
+
+async def test_off_focus_topics_share_one_slot_and_robotics_reaches_back_further(tmp_path):
+    env = Env(tmp_path, {}, reply(1, 2, 3))
+    robots = Feed("robotics", "R", "https://r.example/rss", ROBOTICS_AGE)
+    local = Feed("montreal", "M", "https://m.example/rss")
+    env.feeds = {robots.url: rss(("R", "https://x/r"), age=100), local.url: rss(("M", "https://x/m")),
+                 WRLD.url: rss(("W", "https://x/w"))}
+    env.p._feeds = (local, WRLD, robots)
+    assert [p.title for p in await env.p.picks(NOW)] == ["M", "R"]
