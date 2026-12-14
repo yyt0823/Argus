@@ -82,3 +82,8 @@ self_handles = ["+15550000000"]
 # enabled = false                    # true: add news to the briefing
 # max_items = 3                      # most stories per day (1-10); quiet days may have none
 # model = "sonnet"                   # model for the one daily, tool-less selection call
+
+# --- Plan and to-dos (optional) ---
+# Today's calendar, to-dos and email deadlines at the top of the daily briefing.
+# [plan]
+# enabled = false

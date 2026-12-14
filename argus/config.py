@@ -85,6 +85,13 @@ class NewsConfig:
 
 
 @dataclass(frozen=True)
+class PlanConfig:
+    """The optional ``[plan]`` table: the day's plan in the briefing, and the to-do tools."""
+
+    enabled: bool = False  # opt in from argus.toml
+
+
+@dataclass(frozen=True)
 class Config:
     root: Path
     # "self": Messages is signed into the user's own Apple ID; self_handles are the user's handles.
@@ -102,6 +109,7 @@ class Config:
     fitness: FitnessConfig = field(default_factory=FitnessConfig)
     jobs: JobsConfig = field(default_factory=JobsConfig)
     news: NewsConfig = field(default_factory=NewsConfig)
+    plan: PlanConfig = field(default_factory=PlanConfig)
 
     @property
     def data_dir(self) -> Path:
@@ -177,6 +185,7 @@ def load_config(root: Path) -> Config:
     kwargs["fitness"] = _load_fitness(raw.get("fitness", {}), path)
     kwargs["jobs"] = _load_jobs(raw.get("jobs", {}), path)
     kwargs["news"] = _load_news(raw.get("news", {}), path)
+    kwargs["plan"] = _load_plan(raw.get("plan", {}), path)
     return Config(root=root, self_handles=tuple(h.strip() for h in handles), **kwargs)
 
 
@@ -196,6 +205,18 @@ def _load_news(raw: object, path: Path) -> NewsConfig:
     if not isinstance(model, str) or not model.strip():
         raise ValueError(f"{path}: news.model must be a non-empty string, got {model!r}")
     return NewsConfig(**{**raw, "model": model.strip()})
+
+
+def _load_plan(raw: object, path: Path) -> PlanConfig:
+    """Validate the optional ``[plan]`` table; raise ``ValueError`` naming ``plan.<key>``."""
+    if not isinstance(raw, dict):
+        raise ValueError(f"{path}: plan must be a table ([plan])")
+    unknown = sorted(set(raw) - {"enabled"})
+    if unknown:
+        raise ValueError(f"{path}: unknown key(s) in [plan]: {', '.join('plan.' + k for k in unknown)}")
+    if not isinstance(raw.get("enabled", False), bool):
+        raise ValueError(f"{path}: plan.enabled must be true or false")
+    return PlanConfig(**raw)
 
 
 _HHMM = re.compile(r"([01]\d|2[0-3]):([0-5]\d)")

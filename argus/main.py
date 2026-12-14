@@ -31,6 +31,7 @@ from argus.scheduler import backup, day_key, seconds_until_rollover
 from argus.sdk_session import make_session_factory
 from argus.store import Store
 from argus.news import NewsPicker
+from argus.planner import Planner
 from argus.tools.memory import MemoryStore
 
 log = logging.getLogger("argus.main")
@@ -146,6 +147,7 @@ def build_app(cfg: Config, mail_reader_factory: Callable[[], MailReader] | None 
         scout_running=(lambda: scheduler.scouting) if scheduler is not None else (lambda: False),
         mail_available=reader is not None,
         news=NewsPicker(cfg.news, store, memory) if cfg.news.enabled else None,
+        plan=Planner(cfg, store) if cfg.plan.enabled else None,
     )
     app.mail_watcher = (
         MailWatcher(reader, store, cfg.mail, submit=app.submit_internal,

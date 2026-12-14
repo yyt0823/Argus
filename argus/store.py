@@ -116,6 +116,20 @@ CREATE TABLE IF NOT EXISTS job_postings (
     applied_at TEXT,
     follow_up TEXT
 );
+CREATE TABLE IF NOT EXISTS todos (
+    id INTEGER PRIMARY KEY,
+    text TEXT NOT NULL,
+    due TEXT,
+    due_time TEXT,
+    created_at TEXT NOT NULL,
+    result TEXT CHECK (result IN ('done','dropped')),
+    closed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS mail_deadlines_closed (
+    mail_id INTEGER PRIMARY KEY,
+    result TEXT NOT NULL CHECK (result IN ('done','dropped')),
+    closed_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS news_sent (
     url TEXT PRIMARY KEY,
     title TEXT NOT NULL,
@@ -227,6 +241,15 @@ def _check_food_field(name: str, value: object) -> object:
     if name == "added_sugar_g" and value is None:
         return None
     return _check_amount(name, value, _FOOD_MAX[name])
+
+
+def _check_todo(text: str, due: date | None, due_time: str | None) -> tuple[str, str | None, str | None]:
+    text = " ".join(text.split())
+    if not text or len(text) > 500:
+        raise ValueError("a to-do needs 1 to 500 characters of text")
+    if due_time and due is None:
+        raise ValueError("a to-do with a time needs a due date")
+    return text, due.isoformat() if due else None, due_time
 
 
 def _escape_like(term: str) -> str:
@@ -693,6 +716,52 @@ class Store:
             (day.isoformat(), (day + timedelta(days=1)).isoformat()),
         )
         return rows[0]["n"]
+
+    # --- to-dos ---
+
+    def add_todo(self, text: str, due: date | None, due_time: str | None, at: datetime) -> dict:
+        cur = self._write(
+            "INSERT INTO todos (text, due, due_time, created_at) VALUES (?, ?, ?, ?)",
+            (*_check_todo(text, due, due_time), _ts(at)),
+        )
+        return self._open_todo(cur.lastrowid)
+
+    def _open_todo(self, id: int) -> dict:
+        rows = self._read("SELECT * FROM todos WHERE id = ? AND closed_at IS NULL", (id,))
+        if not rows:
+            raise ValueError(f"no open to-do #{id}")
+        return dict(rows[0])
+
+    def open_todos(self) -> list[dict]:
+        """Open to-dos by due date and time; undated ones last."""
+        rows = self._read("SELECT * FROM todos WHERE closed_at IS NULL "
+                          "ORDER BY due IS NULL, due, due_time IS NULL, due_time, id")
+        return [dict(r) for r in rows]
+
+    def update_todo(self, id: int, **fields) -> dict:
+        """Change ``text``, ``due`` (date or None) or ``due_time``; removing ``due`` removes the time."""
+        t = self._open_todo(id)
+        due = fields.get("due", date.fromisoformat(t["due"]) if t["due"] else None)
+        due_time = fields.get("due_time", t["due_time"] if due else None)
+        self._write("UPDATE todos SET text = ?, due = ?, due_time = ? WHERE id = ?",
+                    (*_check_todo(fields.get("text", t["text"]), due, due_time), id))
+        return self._open_todo(id)
+
+    def close_todo(self, id: int, result: str, at: datetime) -> dict:
+        _check_choice("result", result, ("done", "dropped"), nullable=False)
+        t = self._open_todo(id)
+        self._write("UPDATE todos SET result = ?, closed_at = ? WHERE id = ?", (result, _ts(at), id))
+        return t
+
+    def close_mail_deadline(self, mail_id: int, result: str, at: datetime) -> None:
+        _check_choice("result", result, ("done", "dropped"), nullable=False)
+        if self.get_triage(mail_id) is None:
+            raise ValueError(f"no analyzed email with mail_id {mail_id}")
+        self._write("INSERT OR REPLACE INTO mail_deadlines_closed (mail_id, result, closed_at) "
+                    "VALUES (?, ?, ?)", (mail_id, result, _ts(at)))
+
+    def closed_mail_ids(self) -> set[int]:
+        return {r["mail_id"] for r in self._read("SELECT mail_id FROM mail_deadlines_closed")}
 
     def add_news_sent(self, items: list[tuple[str, str]], at: datetime) -> None:
         """Remember ``(url, title)`` of news the user has received."""

@@ -139,6 +139,14 @@ Setup:
 
 To stop automatic applications but keep the daily search and on-request applications, set `auto_apply = false` under `[jobs]` and restart Argus. `enabled = false` turns every internship feature off. Each search and application run is logged with its cost in `job_runs`.
 
+## Plan and to-dos
+
+With `enabled = true` under `[plan]`, the daily briefing starts with what you have to do today: events from the macOS Calendar (read-only, so add your accounts there), deadlines found in important emails, your to-dos, and whether it is a training day.
+
+- "周三要交作业" adds a to-do, "作业交了" closes it, "今天有什么事" shows the plan at any time.
+- To-dos appear in the morning briefing until closed; there is no alert at a set time.
+- Stored in `data/argus.db` (tables `todos`, `mail_deadlines_closed`). The same Full Disk Access covers the Calendar database.
+
 ## News
 
 With `enabled = true` under `[news]`, the daily briefing ends with at most `max_items` stories (default 3, mainly AI and robotics, at most one from immigration, Montreal or world news; none on a quiet day). Code fetches the RSS feeds listed in `argus/news.py`, drops anything already sent or older than 36 hours (7 days for the slower robotics feeds), and one tool-less Claude call picks what matters to you. Links come straight from the feeds, never from the model.

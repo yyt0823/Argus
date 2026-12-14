@@ -294,6 +294,11 @@ def build_tools(
         from argus.tools.mail import build_mail_tools
 
         tools += build_mail_tools(mail_reader, store)
+    if config is not None and config.plan.enabled:
+        from argus.planner import Planner
+        from argus.tools.plan import build_plan_tools
+
+        tools += build_plan_tools(store, Planner(config, store), config.rollover_hour)
     if config is not None and config.fitness.enabled:
         from argus.tools.fitness import build_fitness_tools
 
