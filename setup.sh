@@ -7,7 +7,12 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LABEL="com.argus.agent"
 TEMPLATE="$ROOT/ops/$LABEL.plist.template"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
-PYTHON="${PYTHON:-python3}"
+# Prefer the pinned standalone Python: Homebrew upgrades delete the old binary, which silently
+# drops the macOS permissions (Full Disk Access, Automation) granted to it.
+PINNED_PYTHON="$HOME/.local/share/argus-python/3.14.11/bin/python3.14"
+if [[ -z "${PYTHON:-}" ]]; then
+    if [[ -x "$PINNED_PYTHON" ]]; then PYTHON="$PINNED_PYTHON"; else PYTHON=python3; fi
+fi
 
 cd "$ROOT"
 
@@ -60,8 +65,8 @@ cat <<EOF
    Open System Settings -> Privacy & Security -> Full Disk Access, click +,
    press Cmd+Shift+G, paste the path above, and add that binary.
    Granting it to Terminal is NOT enough for the LaunchAgent.
-   Note: upgrading Python (e.g. brew upgrade) changes this path; grant it again
-   and re-run ./setup.sh afterwards.
+   Note: if this is a Homebrew Python, brew upgrade changes the path and Argus loses
+   access. Use the pinned Python instead (see "Pinned Python" in README.md).
 
 2. Automation -> Messages (required: Argus sends replies via AppleScript).
    macOS asks the first time Argus sends a message; click Allow. You can check it

@@ -11,7 +11,7 @@ Argus keeps:
 ## Requirements
 
 - macOS with Messages signed in to iMessage: preferably with a dedicated Apple ID for Argus (see [Dedicated Apple ID](#dedicated-apple-id-recommended)), or with the same Apple ID as your iPhone (`mode = "self"`).
-- Python 3.11+ (developed on 3.14, e.g. `brew install python@3.14`).
+- Python 3.11+ (developed on 3.14). Use a pinned standalone build, not Homebrew (see [Pinned Python](#pinned-python)).
 - Claude Code logged in to your Claude subscription. No `ANTHROPIC_API_KEY` is needed or used.
 
 ## Setup
@@ -37,9 +37,19 @@ By default (`mode = "self"`) you text yourself, and the iPhone shows every messa
 
 Note: the Mac no longer shows your own iMessages, since its Messages app now belongs to the bot.
 
+### Pinned Python
+
+macOS attaches permissions to one specific Python binary. `brew upgrade` deletes that binary, so Argus keeps running but can no longer read Mail or Messages, or send replies. To avoid this, Argus uses its own copy that nothing upgrades automatically:
+
+1. Download `cpython-3.14.11+20261211-aarch64-apple-darwin-install_only.tar.gz` from release `20261211` of [python-build-standalone](https://github.com/astral-sh/python-build-standalone/releases) and check its SHA-256 (`a1dc7f402ad6c4939b080bf2d63ba9cd2b1a47d33d21402cec1f97c58a5d89f6`).
+2. Extract it: `mkdir -p ~/.local/share/argus-python/3.14.11 && tar -xzf <file> -C ~/.local/share/argus-python/3.14.11 --strip-components 1`.
+3. Run `./setup.sh`. It uses this Python when it creates a new `.venv` (set `PYTHON=` to override). An existing `.venv` keeps its Python; move it away first to switch.
+
+To upgrade, install the new version in its own folder, update `PINNED_PYTHON` in `setup.sh`, grant the permissions below to the new binary, then recreate `.venv`.
+
 ### Permissions (important)
 
-Argus runs under launchd as `.venv/bin/python`, which is a symlink to the real Python binary (for Homebrew, something like `/opt/homebrew/Cellar/python@3.14/<version>/Frameworks/Python.framework/Versions/3.14/bin/python3.14`). macOS permissions are attached to the real binary, so:
+Argus runs under launchd as `.venv/bin/python`, which is a symlink to the real Python binary (with the pinned Python, `~/.local/share/argus-python/3.14.11/bin/python3.14`). macOS permissions are attached to the real binary, so:
 
 1. **Full Disk Access** (to read `~/Library/Messages/chat.db`). Find the real path:
 
