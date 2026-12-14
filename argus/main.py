@@ -30,6 +30,7 @@ from argus.mail.watcher import MailWatcher
 from argus.scheduler import backup, day_key, seconds_until_rollover
 from argus.sdk_session import make_session_factory
 from argus.store import Store
+from argus.courses.watcher import CourseWatcher
 from argus.news import NewsPicker
 from argus.planner import Planner
 from argus.tools.memory import MemoryStore
@@ -137,6 +138,11 @@ def build_app(cfg: Config, mail_reader_factory: Callable[[], MailReader] | None 
     if scheduler is not None:
         scheduler.submit = app.submit_internal  # the App exists only now
     app.job_scheduler = scheduler
+    app.course_watcher = (
+        CourseWatcher(cfg, store, app.submit_internal,
+                      chrome_busy=(lambda: scheduler.applying) if scheduler is not None else (lambda: False))
+        if cfg.courses.enabled else None
+    )
     app.briefing = BriefingScheduler(
         cfg,
         store,
@@ -148,6 +154,7 @@ def build_app(cfg: Config, mail_reader_factory: Callable[[], MailReader] | None 
         mail_available=reader is not None,
         news=NewsPicker(cfg.news, store, memory) if cfg.news.enabled else None,
         plan=Planner(cfg, store) if cfg.plan.enabled else None,
+        courses=app.course_watcher,
     )
     app.mail_watcher = (
         MailWatcher(reader, store, cfg.mail, submit=app.submit_internal,
@@ -209,6 +216,10 @@ async def _serve(cfg: Config, app: App) -> int:
     if briefing is not None and briefing.enabled:
         # BriefingScheduler.run() runs even when mail is unavailable.
         tasks.append(asyncio.create_task(briefing.run(), name="argus-briefing"))
+    courses = getattr(app, "course_watcher", None)
+    if courses is not None:
+        # CourseWatcher.run() logs and survives failed checks.
+        tasks.append(asyncio.create_task(courses.run(), name="argus-courses"))
     scheduler = getattr(app, "job_scheduler", None)
     if scheduler is not None:
         # JobScheduler.run() logs and survives failed ticks; cancelling it also cancels a running

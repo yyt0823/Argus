@@ -87,3 +87,10 @@ self_handles = ["+15550000000"]
 # Today's calendar, to-dos and email deadlines at the top of the daily briefing.
 # [plan]
 # enabled = false
+
+# --- myCourses (optional; McGill Brightspace through your logged-in Chrome, read-only) ---
+# [courses]
+# enabled = false
+# check_times = ["07:20", "18:00"]
+# model = "sonnet"                   # reads new announcements
+# cli_path = "/opt/homebrew/bin/claude"

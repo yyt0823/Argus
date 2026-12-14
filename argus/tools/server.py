@@ -294,6 +294,10 @@ def build_tools(
         from argus.tools.mail import build_mail_tools
 
         tools += build_mail_tools(mail_reader, store)
+    if config is not None and config.courses.enabled:
+        from argus.tools.courses import build_course_tools
+
+        tools += build_course_tools(store)
     if config is not None and config.plan.enabled:
         from argus.planner import Planner
         from argus.tools.plan import build_plan_tools

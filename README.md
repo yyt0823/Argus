@@ -147,6 +147,16 @@ With `enabled = true` under `[plan]`, the daily briefing starts with what you ha
 - To-dos appear in the morning briefing until closed; there is no alert at a set time.
 - Stored in `data/argus.db` (tables `todos`, `mail_deadlines_closed`). The same Full Disk Access covers the Calendar database.
 
+## myCourses
+
+With `enabled = true` under `[courses]`, Argus checks McGill's myCourses (Brightspace) at `check_times` (default 07:20 and 18:00) through your logged-in Chrome, using the Claude in Chrome extension.
+
+- A small Claude run opens a fixed list of myCourses URLs and reads their text. `argus/courses/reader.py` refuses every other tool and URL, so it cannot click, type, submit or open a quiz.
+- Due dates come straight from the Brightspace JSON API. Dates mentioned in announcements are extracted by one tool-less Claude call and marked as such in the event notes.
+- Dates go to a separate calendar named `myCourses`; a moved deadline moves its event. macOS asks once to let Python control Calendar.
+- New items appear in the morning briefing; later finds are sent as a message. If the login has expired you are told once a day; Argus never enters passwords.
+- Requirements: Chrome open, the Claude extension connected to the same account, and `cli_path` pointing at the installed `claude` CLI.
+
 ## News
 
 With `enabled = true` under `[news]`, the daily briefing ends with at most `max_items` stories (default 3, mainly AI and robotics, at most one from immigration, Montreal or world news; none on a quiet day). Code fetches the RSS feeds listed in `argus/news.py`, drops anything already sent or older than 36 hours (7 days for the slower robotics feeds), and one tool-less Claude call picks what matters to you. Links come straight from the feeds, never from the model.

@@ -92,6 +92,16 @@ class PlanConfig:
 
 
 @dataclass(frozen=True)
+class CoursesConfig:
+    """The optional ``[courses]`` table: myCourses checks through the user's Chrome."""
+
+    enabled: bool = False  # opt in from argus.toml
+    check_times: tuple[time, ...] = (time(7, 20), time(18, 0))
+    model: str = "sonnet"
+    cli_path: str = "/opt/homebrew/bin/claude"
+
+
+@dataclass(frozen=True)
 class Config:
     root: Path
     # "self": Messages is signed into the user's own Apple ID; self_handles are the user's handles.
@@ -110,6 +120,7 @@ class Config:
     jobs: JobsConfig = field(default_factory=JobsConfig)
     news: NewsConfig = field(default_factory=NewsConfig)
     plan: PlanConfig = field(default_factory=PlanConfig)
+    courses: CoursesConfig = field(default_factory=CoursesConfig)
 
     @property
     def data_dir(self) -> Path:
@@ -186,6 +197,7 @@ def load_config(root: Path) -> Config:
     kwargs["jobs"] = _load_jobs(raw.get("jobs", {}), path)
     kwargs["news"] = _load_news(raw.get("news", {}), path)
     kwargs["plan"] = _load_plan(raw.get("plan", {}), path)
+    kwargs["courses"] = _load_courses(raw.get("courses", {}), path)
     return Config(root=root, self_handles=tuple(h.strip() for h in handles), **kwargs)
 
 
@@ -331,6 +343,27 @@ _JOBS_KEYS = (
 def _hhmm(value: object) -> time | None:
     m = _HHMM.fullmatch(value) if isinstance(value, str) else None
     return time(int(m[1]), int(m[2])) if m else None
+
+
+def _load_courses(raw: object, path: Path) -> CoursesConfig:
+    """Validate the optional ``[courses]`` table; raise ``ValueError`` naming ``courses.<key>``."""
+    if not isinstance(raw, dict):
+        raise ValueError(f"{path}: courses must be a table ([courses])")
+    unknown = sorted(set(raw) - {"enabled", "check_times", "model", "cli_path"})
+    if unknown:
+        raise ValueError(f"{path}: unknown key(s) in [courses]: {', '.join('courses.' + k for k in unknown)}")
+    kwargs = dict(raw)
+    if not isinstance(raw.get("enabled", False), bool):
+        raise ValueError(f"{path}: courses.enabled must be true or false")
+    for key in ("model", "cli_path"):
+        if key in raw and (not isinstance(raw[key], str) or not raw[key].strip()):
+            raise ValueError(f"{path}: courses.{key} must be a non-empty string")
+    if "check_times" in raw:
+        times = [_hhmm(t) for t in raw["check_times"]] if isinstance(raw["check_times"], list) else []
+        if not times or None in times:
+            raise ValueError(f'{path}: courses.check_times must be a list of "HH:MM" strings')
+        kwargs["check_times"] = tuple(sorted(times))
+    return CoursesConfig(**kwargs)
 
 
 def _load_jobs(raw: object, path: Path) -> JobsConfig:

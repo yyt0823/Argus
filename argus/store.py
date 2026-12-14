@@ -130,6 +130,33 @@ CREATE TABLE IF NOT EXISTS mail_deadlines_closed (
     result TEXT NOT NULL CHECK (result IN ('done','dropped')),
     closed_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS course_items (
+    key TEXT PRIMARY KEY,
+    course TEXT NOT NULL,
+    title TEXT NOT NULL,
+    start TEXT NOT NULL,
+    end TEXT,
+    all_day INTEGER NOT NULL,
+    location TEXT NOT NULL,
+    notes TEXT NOT NULL,
+    uid TEXT,
+    synced INTEGER NOT NULL DEFAULT 0,
+    retired INTEGER NOT NULL DEFAULT 0,
+    prev_start TEXT,
+    updated_at TEXT NOT NULL,
+    reported_at TEXT
+);
+CREATE TABLE IF NOT EXISTS course_news (
+    key TEXT PRIMARY KEY,
+    modified TEXT NOT NULL,
+    course TEXT NOT NULL,
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    important INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    found_at TEXT NOT NULL,
+    reported_at TEXT
+);
 CREATE TABLE IF NOT EXISTS news_sent (
     url TEXT PRIMARY KEY,
     title TEXT NOT NULL,
@@ -716,6 +743,78 @@ class Store:
             (day.isoformat(), (day + timedelta(days=1)).isoformat()),
         )
         return rows[0]["n"]
+
+    # --- myCourses ---
+
+    def upsert_course_item(self, item: dict, at: datetime) -> None:
+        """Insert, or update if something the user sees changed (then it is re-synced and re-reported)."""
+        new = {"course": item["course"], "title": item["title"], "start": _ts(item["start"]),
+               "end": _ts(item["end"]) if item["end"] else None, "all_day": int(item["all_day"]),
+               "location": item["location"]}
+        rows = self._read("SELECT * FROM course_items WHERE key = ?", (item["key"],))
+        if not rows:
+            self._write("INSERT INTO course_items (key, course, title, start, end, all_day, location, notes, "
+                        "updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (item["key"], *new.values(), item["notes"], _ts(at)))
+            return
+        old = dict(rows[0])
+        if not old["retired"] and all(old[k] == v for k, v in new.items()):
+            return
+        moved = (old["start"], old["all_day"]) != (new["start"], new["all_day"])
+        # A wording-only change updates the calendar quietly; a moved date is reported again.
+        self._write("UPDATE course_items SET course = ?, title = ?, start = ?, end = ?, all_day = ?, location = ?, "
+                    "notes = ?, updated_at = ?, synced = 0, retired = 0, prev_start = ?, reported_at = ? WHERE key = ?",
+                    (*new.values(), item["notes"], _ts(at),
+                     old["start"] if moved and old["reported_at"] else old["prev_start"],
+                     None if moved else old["reported_at"], item["key"]))
+
+    def retire_course_items(self, prefix: str, keep: set[str], at: datetime) -> None:
+        """Mark items of an edited announcement that it no longer mentions, so their events are removed."""
+        for r in self._read("SELECT key FROM course_items WHERE substr(key, 1, ?) = ?", (len(prefix), prefix)):
+            if r["key"] not in keep:
+                self._write("UPDATE course_items SET retired = 1, synced = 0, updated_at = ? WHERE key = ?",
+                            (_ts(at), r["key"]))
+
+    def unsynced_course_items(self) -> list[dict]:
+        return [dict(r) for r in self._read("SELECT * FROM course_items WHERE synced = 0 ORDER BY start")]
+
+    def set_course_item_synced(self, key: str, uid: str) -> None:
+        self._write("UPDATE course_items SET synced = 1, uid = ? WHERE key = ?", (uid, key))
+
+    def delete_course_item(self, key: str) -> None:
+        self._write("DELETE FROM course_items WHERE key = ?", (key,))
+
+    def upcoming_course_items(self, now: datetime) -> list[dict]:
+        rows = self._read("SELECT * FROM course_items WHERE retired = 0 AND (start >= ? OR (all_day = 1 AND "
+                          "start >= ?)) ORDER BY start", (_ts(now), now.date().isoformat()))
+        return [dict(r) for r in rows]
+
+    def unreported_course_items(self, now: datetime) -> list[dict]:
+        return [i for i in self.upcoming_course_items(now) if i["reported_at"] is None]
+
+    def course_news_modified(self, key: str) -> str | None:
+        rows = self._read("SELECT modified FROM course_news WHERE key = ?", (key,))
+        return rows[0]["modified"] if rows else None
+
+    def upsert_course_news(self, key: str, modified: str, course: str, title: str, summary: str,
+                           important: bool, url: str, at: datetime) -> None:
+        self._write("INSERT OR REPLACE INTO course_news (key, modified, course, title, summary, important, url, "
+                    "found_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (key, modified, course, title, summary, int(important), url, _ts(at)))
+
+    def unreported_course_news(self) -> list[dict]:
+        return [dict(r) for r in self._read(
+            "SELECT * FROM course_news WHERE reported_at IS NULL ORDER BY important DESC, found_at")]
+
+    def recent_course_news(self, limit: int) -> list[dict]:
+        return [dict(r) for r in self._read(
+            "SELECT * FROM course_news ORDER BY found_at DESC, key DESC LIMIT ?", (limit,))]
+
+    def mark_courses_reported(self, keys: list[str], at: datetime) -> None:
+        with self._lock, self._conn:
+            for table in ("course_items", "course_news"):
+                self._conn.executemany(f"UPDATE {table} SET reported_at = ? WHERE key = ?",
+                                       [(_ts(at), k) for k in keys])
 
     # --- to-dos ---
 

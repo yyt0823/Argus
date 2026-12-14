@@ -1,8 +1,8 @@
 """The daily briefing: one internal task at ``mail.briefing_time``, independent of the mail watcher.
 
 ``run()`` calls ``tick()`` every ``TICK_SECONDS``. Once per day, at or after the briefing time,
-a tick submits the briefing task with only the enabled sections (today's plan, email,
-yesterday's eating, internships, news). The day counts as done, and the covered mail rows are marked ``briefed_at`` (and
+a tick submits the briefing task with only the enabled sections (today's plan,
+myCourses, email, yesterday's eating, internships, news). The day counts as done, and the covered mail rows are marked ``briefed_at`` (and
 ``alerted_at`` if still NULL), only after ``on_result(True)`` (the reply reached the user). On
 ``on_result(False)`` the briefing is retried at most ``MAX_RETRIES`` times, ``RETRY_DELAY``
 apart; then it is given up for the day.
@@ -28,6 +28,7 @@ import re
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 
+from argus.courses.watcher import CourseWatcher
 from argus.mail.watcher import (
     ALERT_WINDOW,
     INTERNAL_PREFIX,
@@ -128,6 +129,7 @@ class BriefingScheduler:
         max_retries: int = MAX_RETRIES,
         news: NewsPicker | None = None,
         plan: Planner | None = None,
+        courses: CourseWatcher | None = None,
     ) -> None:
         self._cfg = cfg
         self._store = store
@@ -142,6 +144,7 @@ class BriefingScheduler:
         self._max_retries = max_retries
         self._news = news
         self._plan = plan
+        self._courses = courses
         self._started = False
         # Per-day attempt bookkeeping (in memory; a restart allows a fresh try).
         self._day: str | None = None
@@ -152,7 +155,7 @@ class BriefingScheduler:
 
     @property
     def enabled(self) -> bool:
-        return bool(self._mail or self._fitness or self._jobs or self._news or self._plan)
+        return bool(self._mail or self._fitness or self._jobs or self._news or self._plan or self._courses)
 
     # --- loop ---
 
@@ -209,7 +212,8 @@ class BriefingScheduler:
 
     async def _send(self, now: datetime, today: str) -> None:
         news, news_text = await self._news_section(now)
-        text = self.text(now) + news_text
+        course_keys, course_text = self._courses_section()
+        text = self.text(now, course_text) + news_text
         ids: list[int] = []
         if self._mail:
             try:
@@ -234,6 +238,8 @@ class BriefingScheduler:
                     self._store.mark_alerted(unalerted, at)
                 if news and self._news is not None:
                     self._news.mark_sent(news, at)
+                if course_keys and self._courses is not None:
+                    self._courses.mark_reported(course_keys, at)
                 log.info("daily briefing sent for %s", today)
                 return
             if self._day != today:
@@ -251,9 +257,9 @@ class BriefingScheduler:
 
     # --- text ---
 
-    def text(self, now: datetime) -> str:
+    def text(self, now: datetime, courses: str = "") -> str:
         """The briefing task with only the enabled sections."""
-        text = BRIEFING_HEAD + self._plan_section(now.date())
+        text = BRIEFING_HEAD + self._plan_section(now.date()) + courses
         if self._mail:
             text += MAIL_SECTION if self._mail_readable() else MAIL_BROKEN_SECTION
         if self._fitness:
@@ -279,6 +285,15 @@ class BriefingScheduler:
             for i in items
         )
         return items, NEWS_SECTION.replace("{items}", neutralise(lines))
+
+    def _courses_section(self) -> tuple[list[str], str]:
+        if self._courses is None:
+            return [], ""
+        try:
+            return self._courses.briefing_section()
+        except Exception:
+            log.warning("cannot add myCourses to the briefing", exc_info=True)
+            return [], ""
 
     def _plan_section(self, today: date) -> str:
         if self._plan is None:
